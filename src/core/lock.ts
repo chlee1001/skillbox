@@ -1,6 +1,6 @@
 import { lstat, mkdir, readFile, readlink, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { AGENTS, resolveTarget } from "./config.ts";
 import { classifyRepos } from "./classify.ts";
 import { git, gitClone } from "./git.ts";
@@ -29,6 +29,14 @@ function shortHome(path: string): string {
 }
 function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+}
+// The workspace's parent (e.g. an umbrella repo holding skills/ next to tools/) can live at a
+// different path on another machine, so sources under it are written relative to the workspace.
+function portableSource(path: string, workspace: string): string {
+  return path.startsWith(dirname(workspace) + sep) ? relative(workspace, path) : shortHome(path);
+}
+function resolveSource(source: string, workspace: string): string {
+  return source.startsWith("../") ? resolve(workspace, source) : expandHome(source);
 }
 // A lock is restored on other machines, which may have HTTPS credentials (gh) but no SSH key.
 // scp-style and ssh:// GitHub remotes become their HTTPS form; other remotes stay as written.
@@ -75,7 +83,7 @@ export async function generateLock(cfg: Config): Promise<{ lock: SkillLock; erro
       const st = await lstat(entry.path);
       if (st.isDirectory()) links.push({ agent, name: entry.name, kind: "dir" });
       else if (st.isSymbolicLink()) {
-        if (entry.health.kind === "foreign-link") links.push({ agent, name: entry.name, kind: "link", source: shortHome(entry.health.target) });
+        if (entry.health.kind === "foreign-link") links.push({ agent, name: entry.name, kind: "link", source: portableSource(entry.health.target, cfg.workspace) });
         else if (entry.health.kind === "ok" || entry.health.kind === "broken") {
           const ref = sources.get(await resolveReal(entry.health.target));
           if (ref) links.push({ agent, name: entry.name, kind: "skill", ref });
@@ -103,7 +111,7 @@ export async function readLock(workspace: string): Promise<SkillLock> {
   for (const link of value.links) {
     if (!link || typeof link !== "object") throw new Error("invalid lock link");
     const slot = `${link.agent}/${link.name}`;
-    if (!Object.hasOwn(AGENTS, link.agent) || !safeName(link.name) || slots.has(slot) || !(link.kind === "dir" || (link.kind === "skill" && typeof link.ref === "string" && link.ref.includes(":")) || (link.kind === "link" && typeof link.source === "string" && (isAbsolute(link.source) || link.source === "~" || link.source.startsWith("~/"))))) throw new Error("invalid lock link");
+    if (!Object.hasOwn(AGENTS, link.agent) || !safeName(link.name) || slots.has(slot) || !(link.kind === "dir" || (link.kind === "skill" && typeof link.ref === "string" && link.ref.includes(":")) || (link.kind === "link" && typeof link.source === "string" && (isAbsolute(link.source) || link.source === "~" || link.source.startsWith("~/") || link.source.startsWith("../"))))) throw new Error("invalid lock link");
     slots.add(slot);
   }
   return value as SkillLock;
@@ -128,7 +136,7 @@ export async function planRestore(cfg: Config, lock: SkillLock): Promise<Restore
     const dest = join(resolveTarget("--user", cfg, link.agent).skillsDir, link.name);
     const st = await lstat(dest).catch((error) => { if (error.code === "ENOENT") return null; throw error; });
     const skill = link.kind === "skill" ? skills.get(link.ref) : undefined;
-    const source = link.kind === "link" ? expandHome(link.source) : skill?.src;
+    const source = link.kind === "link" ? resolveSource(link.source, cfg.workspace) : skill?.src;
     if (st) {
       if (st.isSymbolicLink() && source && await resolveReal(resolve(join(dest, ".."), await readlink(dest))) === await resolveReal(source)) steps.push({ kind: "link-ok", link });
       else steps.push({ kind: "conflict", link, detail: "slot occupied" });
@@ -174,7 +182,7 @@ export async function executeRestore(cfg: Config, steps: RestoreStep[], write: b
               const result = await installSkill({ ...skill, name: link.name }, target, cfg.workspace, { stamp: "" });
               if (result.action === "skipped") throw new Error(result.reason);
             } else if (link.kind === "link") {
-              const source = expandHome(link.source);
+              const source = resolveSource(link.source, cfg.workspace);
               if (!await pathExists(source)) throw new Error(`source absent ${link.source}`);
               await mkdir(target.skillsDir, { recursive: true });
               await symlink(source, join(target.skillsDir, link.name));

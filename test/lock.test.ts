@@ -122,3 +122,20 @@ test("portableUrl turns GitHub SSH remotes into HTTPS and leaves others alone", 
   expect(portableUrl("https://github.com/o/r")).toBe("https://github.com/o/r");
   expect(portableUrl("git@gitlab.com:o/r.git")).toBe("git@gitlab.com:o/r.git");
 });
+
+test("a link source next to the workspace is locked relative to it and restored from the new location", async () => {
+  const { realpath } = await import("node:fs/promises");
+  const base = await realpath(root);
+  const tool = join(base, "tools", "wiki", "skills", "setup");
+  await mkdir(tool, { recursive: true });
+  const gjc = join(root, ".gjc", "agent", "skills");
+  await mkdir(gjc, { recursive: true });
+  await symlink(tool, join(gjc, "setup"));
+  expect((await run("lock", "--write")).code).toBe(0);
+  const lock = JSON.parse(await readFile(join(workspace, "skills.lock.json"), "utf8"));
+  expect(lock.links).toContainEqual({ agent: "gajae", name: "setup", kind: "link", source: "../tools/wiki/skills/setup" });
+  await rm(join(gjc, "setup"));
+  const restored = await run("restore", "--write");
+  expect(restored.code).toBe(0);
+  expect(await readlink(join(gjc, "setup"))).toBe(tool);
+});
