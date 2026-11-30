@@ -54,12 +54,7 @@ async function skillsByRef(cfg: Config): Promise<Map<string, Skill>> {
 
 export async function generateLock(cfg: Config): Promise<{ lock: SkillLock; errors: string[] }> {
   const scanned = await scanWorkspace(cfg.workspace, { ignore: cfg.ignore, includeEmpty: true });
-  const repos = [];
-  for (const repo of scanned.filter((item) => item.isGit)) {
-    const gitDir = await git(repo.path, ["rev-parse", "--git-dir"]);
-    const commonDir = await git(repo.path, ["rev-parse", "--git-common-dir"]);
-    if (!gitDir.ok || !commonDir.ok || await resolveReal(resolve(repo.path, gitDir.out)) === await resolveReal(resolve(repo.path, commonDir.out))) repos.push(repo);
-  }
+  const repos = scanned.filter((item) => item.isGit);
   await classifyRepos(repos, cfg.workspace, cfg.ownedOwners);
   const locked: LockRepo[] = [];
   const errors: string[] = [];
