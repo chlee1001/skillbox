@@ -13,7 +13,7 @@ export interface SkillEntry {
   ref: string;
   path: string; // the skill dir (the symlink target)
   description?: string;
-  note?: string; // user's own character note, from config.json `notes`
+  note?: string; // user's own character note, from the workspace `.skillboxnotes`
   umbrella: boolean;
   always: boolean;
 }

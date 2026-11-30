@@ -14,6 +14,8 @@
 //   skillbox doctor [--fetch] [--json]        (fleet health; exit 0 HEALTHY / 1 WARN)
 //   skillbox inventory [--write]              (fleet table; --write emits INVENTORY.md)
 //   skillbox drift                            (owned pins vs external HEADs; report only)
+//   skillbox lock [--write|--check]            (snapshot fleet)
+//   skillbox restore [--write]                 (plan or rebuild fleet)
 //   skillbox add <git-url>
 //   skillbox remove <repo> [--force]
 //   skillbox target add|list|rm ...
@@ -34,6 +36,7 @@ import { applyCategories, readCategories, writeCategories } from "./core/categor
 import { runDoctor } from "./core/doctor.ts";
 import { buildInventory, renderInventory } from "./core/inventory.ts";
 import { collectDrift } from "./core/drift.ts";
+import { executeRestore, generateLock, lockText, planRestore, readLock } from "./core/lock.ts";
 import { printJson, repoEntries, skillRef, applyNotes, type AlwaysChange } from "./core/report.ts";
 import type { Repo, Skill } from "./core/types.ts";
 import { basename, join } from "node:path";
@@ -123,6 +126,36 @@ async function main() {
   const agent = flags.has("codex") ? "codex" : flags.has("gajae") ? "gajae" : "claude";
 
   switch (cmd) {
+    case "lock": {
+      if (flags.has("write") && flags.has("check")) return fail("lock: choose --write or --check");
+      const { lock, errors } = await generateLock(cfg);
+      const text = lockText(lock);
+      if (flags.has("write")) {
+        if (errors.length) return fail(`cannot write lock:\n  ${errors.join("\n  ")}`);
+        await writeFile(join(cfg.workspace, "skills.lock.json"), text);
+        console.log("wrote skills.lock.json");
+      } else if (flags.has("check")) {
+        const existing = await readFile(join(cfg.workspace, "skills.lock.json"), "utf8").catch(() => "");
+        if (existing !== text || errors.length) {
+          console.log("skills.lock.json differs from current fleet");
+          for (const error of errors) console.log(`  ${error}`);
+          process.exitCode = 1;
+        }
+      } else {
+        process.stdout.write(text);
+        for (const error of errors) console.error(`  ${error}`);
+      }
+      break;
+    }
+
+    case "restore": {
+      const lock = await readLock(cfg.workspace);
+      const result = await executeRestore(cfg, await planRestore(cfg, lock), flags.has("write"));
+      for (const line of result.lines) console.log(line);
+      if (result.failed) process.exitCode = 1;
+      break;
+    }
+
     case "category":
     case "list": {
       const archived = cmd === "list" && flags.has("archived");
@@ -260,15 +293,16 @@ async function main() {
       const skill = sel.chosen[0];
       const ref = skillRef(skill, repos.find((r) => r.name === skill.repo)!);
       if (flags.has("off")) {
-        console.log((await setNote(ref, undefined)) ? `cleared note for ${ref}` : `no note for ${ref}`);
+        console.log((await setNote(cfg.workspace, ref, undefined)) ? `cleared note for ${ref}` : `no note for ${ref}`);
         break;
       }
+      if (words.some((word) => /[\t\r\n]/.test(word))) return fail("note cannot contain tabs or newlines");
       const text = words.join(" ").trim();
       if (!text) {
         console.log(cfg.notes[ref] ?? `(no note for ${ref})`);
         break;
       }
-      await setNote(ref, text);
+      await setNote(cfg.workspace, ref, text);
       console.log(`${ref}: ${text}`);
       break;
     }
@@ -630,6 +664,8 @@ async function main() {
           `                                     broken links; exit 0 HEALTHY / 1 WARN\n` +
           `  inventory [--write]                fleet table (skill/class/remote/targets/drift)\n` +
           `  drift                              owned upstreams.json pins vs external HEADs\n` +
+          `  lock [--write|--check]             snapshot or check fleet lockfile\n` +
+          `  restore [--write]                  plan or rebuild locked fleet\n` +
           `  add <git-url>                      clone into workspace\n` +
           `  remove <repo> [--force]            remove an external clone\n` +
           `  target add|list|rm <alias> [path]  manage target aliases\n` +

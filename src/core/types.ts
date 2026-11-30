@@ -22,7 +22,7 @@ export interface Skill {
   src: string; // absolute path to that dir (the symlink target)
   repo: string; // owning repo name (basename of repo dir)
   description?: string; // parsed from SKILL.md frontmatter, for display
-  note?: string; // user's own one-line character note (config.json `notes`), filled by applyNotes
+  note?: string; // user's own one-line character note, filled by applyNotes
   // Umbrella skill: its own dir also contains sub-skills (a `skills/` child), so linking
   // it pulls the subs in too. `--all` skips these; install by explicit name only.
   isContainer?: boolean;
@@ -67,7 +67,6 @@ export interface RawConfig {
   targets?: Record<string, string>;
   ignore?: string[];
   ownedOwners?: string[]; // git remote owners considered "mine" for repo classification
-  notes?: Record<string, string>; // skill ref (see skillRef) -> user's one-line note
 }
 
 // Loaded, resolved view used at runtime.
