@@ -113,6 +113,9 @@ test("lock skips linked worktrees and directories containing them", async () => 
   const result = await run("lock", "--write");
   expect(result.code).toBe(0);
   expect(JSON.parse(await readFile(join(workspace, "skills.lock.json"), "utf8")).repos).toEqual([]);
+  const { scanWorkspace } = await import("../src/core/scan.ts");
+  expect((await scanWorkspace(workspace, { includeEmpty: true })).map((r) => r.name)).toEqual([]);
+  expect((await run("doctor")).out).not.toContain("unbacked");
 });
 
 test("portableUrl turns GitHub SSH remotes into HTTPS and leaves others alone", async () => {

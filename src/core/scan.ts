@@ -100,6 +100,18 @@ async function isDir(p: string): Promise<boolean> {
   }
 }
 
+// A linked git worktree (`.git` is a file) is another checkout of a repo already in the
+// workspace, and a folder holding such checkouts (`<repo>-wt/<feature>`) is not a repo.
+async function isWorktreeDir(dir: string): Promise<boolean> {
+  const gitEntry = await stat(join(dir, ".git")).catch(() => undefined);
+  if (gitEntry) return gitEntry.isFile();
+  const children = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const child of children) {
+    if (child.isDirectory() && (await stat(join(dir, child.name, ".git")).catch(() => undefined))?.isFile()) return true;
+  }
+  return false;
+}
+
 // Scan one repo dir into a Repo (git state left as "unknown"; fill via git.ts on demand).
 export async function scanRepo(repoPath: string): Promise<Repo> {
   const name = basename(repoPath);
@@ -165,6 +177,7 @@ export async function scanWorkspace(
     if (e.name.startsWith(".")) continue;
     if (PRUNE_DIRS.has(e.name)) continue;
     if (ignore.has(e.name)) continue; // user-excluded repo (e.g. claude-overlay)
+    if (await isWorktreeDir(join(workspace, e.name))) continue;
     const repo = await scanRepo(join(workspace, e.name));
     if (repo.skills.length > 0 || opts.includeEmpty) repos.push(repo);
   }
