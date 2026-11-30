@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Config, RawConfig, Target } from "./types.ts";
 import { resolveReal } from "./util.ts";
+import { readNotes, writeNotes } from "./notes.ts";
 
 function configPath(): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
@@ -55,7 +56,7 @@ export async function loadConfig(): Promise<Config> {
   const workspace = await resolveReal(raw.workspace ? resolve(raw.workspace) : defaultWorkspace());
   const fileIgnore = await readIgnoreFile(workspace);
   const ignore = [...new Set([...(raw.ignore ?? []), ...fileIgnore])];
-  return { workspace, targets: raw.targets ?? {}, ignore, ownedOwners: raw.ownedOwners ?? DEFAULT_OWNED_OWNERS, notes: raw.notes ?? {} };
+  return { workspace, targets: raw.targets ?? {}, ignore, ownedOwners: raw.ownedOwners ?? DEFAULT_OWNED_OWNERS, notes: await readNotes(workspace) };
 }
 
 // Persist only the RAW schema — never the canonicalized workspace or file-merged ignore.
@@ -86,15 +87,13 @@ export async function removeTarget(alias: string): Promise<boolean> {
 }
 
 // Set (or, with undefined, clear) the note for one skill ref. Touches ONLY `notes`.
-export async function setNote(ref: string, note: string | undefined): Promise<boolean> {
-  const raw = await loadRawConfig();
-  const notes = { ...(raw.notes ?? {}) };
+export async function setNote(workspace: string, ref: string, note: string | undefined): Promise<boolean> {
+  const notes = await readNotes(workspace);
   if (note === undefined) {
     if (!(ref in notes)) return false;
     delete notes[ref];
   } else notes[ref] = note;
-  raw.notes = notes;
-  await saveRawConfig(raw);
+  await writeNotes(workspace, notes);
   return true;
 }
 

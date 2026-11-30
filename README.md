@@ -66,6 +66,10 @@ skillbox update skillbox            # owned는 레포명을 명시해야 pull
 skillbox add https://github.com/org/repo.git   # 워크스페이스에 클론
 skillbox remove repo                # 안전한 external 클론 제거
 skillbox list --archived            # 뺀 레포와 보관한 스킬 보기
+skillbox lock --write               # 레포 커밋과 유저 링크를 skills.lock.json에 저장
+skillbox lock --check               # 현재 상태와 lockfile 비교
+skillbox restore                    # 복원 계획만 출력
+skillbox restore --write            # 없는 레포와 링크 복원
 
 # fleet 툴링(list --owned/--external · doctor · inventory · drift) → 아래 "Fleet 관리" 섹션
 ```
@@ -85,6 +89,16 @@ skillbox doctor --json      # { fetched, findings: [{ check, subject, detail }],
 ```
 
 `note`는 `skillbox note`로 직접 단 한 줄 성격 메모이고, 없으면 빠진다.
+
+메모는 워크스페이스 `.skillboxnotes`에 한 줄에 하나씩 `<ref><탭><메모>`로 저장한다. `config.json`의 `notes`는 더 읽지 않는다.
+
+### 다른 PC에서 같은 스킬 환경 만들기
+
+`skillbox lock --write`는 워크스페이스 레포의 remote·커밋과 Claude·Codex·GJC 유저 스킬 폴더의 항목을 `skills.lock.json`에 적는다. 이 파일과 `.skillboxnotes`를 git으로 옮기고 새 PC에서 `skillbox restore --write`를 돌리면 없는 레포를 적힌 커밋으로 클론하고 링크를 다시 만든다.
+
+- lock은 다른 PC에서 받을 수 없는 레포를 거부한다. origin이 없거나 HEAD가 어떤 원격 추적 브랜치에도 없는 경우다. GitHub SSH 주소는 HTTPS로 바꿔 적는다. 워크트리 폴더는 넣지 않는다.
+- restore는 이미 있는 레포와 차 있는 링크 자리를 고치지 않고 보고만 한다. 보고할 것이 남으면 exit 1이다.
+- 다른 설치 도구가 만든 실제 폴더는 `manual`로 표시만 한다. 그 도구를 따로 돌린다.
 
 `ref`는 그 스킬 하나만 가리키는 선택자다. `always`, `install`, `path`에 그대로 넘기면 된다. 같은 레포에 이름이 같은 스킬이 여럿 있으면 `im-not-ai:codex/skills/humanize-korean`처럼 레포 안 경로를 쓴다. `description`은 SKILL.md에서 읽은 앞 200자다. 텍스트 출력처럼 70자에서 자르지 않는다.
 
